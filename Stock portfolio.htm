@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Indian Stock Portfolio Tracker</title>
+  <style>
+    :root {
+      --border: #d9d9d9;
+      --bg: #fafafa;
+      --text: #222;
+      --muted: #666;
+      --accent: #0a7cff;
+      --success: #1b8a3d;
+      --error: #b21e35;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 24px;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, "Helvetica Neue", Arial, "Noto Sans", "Apple Color Emoji", "Segoe UI Emoji";
+      color: var(--text);
+      background: #fff;
+      line-height: 1.4;
+    }
+    h1 { margin: 0 0 16px; }
+    h2 { margin: 0 0 12px; font-size: 1.1rem; }
+    .forms {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      gap: 16px;
+      margin-bottom: 20px;
+    }
+    .card {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--bg);
+      padding: 16px;
+    }
+    form label {
+      display: block;
+      font-size: 0.9rem;
+      margin: 8px 0 4px;
+    }
+    input[type="text"],
+    input[type="number"],
+    input[type="date"] {
+      width: 100%;
+      padding: 8px 10px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: #fff;
+      font-size: 0.95rem;
+    }
+    button {
+      margin-top: 12px;
+      padding: 10px 12px;
+      border: 1px solid var(--accent);
+      background: var(--accent);
+      color: #fff;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 0.95rem;
+    }
+    button:hover { filter: brightness(0.95); }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 8px;
+      background: #fff;
+    }
+    thead th {
+      background: var(--bg);
+      text-align: left;
+      border-bottom: 2px solid var(--border);
+      padding: 10px;
+      font-weight: 600;
+    }
+    tbody td {
+      border-bottom: 1px solid var(--border);
+      padding: 10px;
+      vertical-align: top;
+    }
+    tfoot td {
+      padding: 12px 10px;
+      border-top: 2px solid var(--border);
+      font-weight: 600;
+      background: #f5f7fb;
+    }
+    .right { text-align: right; }
+    .muted { font-size: 0.9rem; color: var(--muted); margin-top: 8px; }
+    .success { color: var(--success); }
+    .error { color: var(--error); }
+    .note { font-size: 0.85rem; color: var(--muted); margin-top: 8px; }
+  </style>
+</head>
+<body>
+  <h1>Stock Portfolio Tracker (Madhur)</h1>
+
+  <section class="forms">
+    <div class="card">
+      <h2>Add Buy</h2>
+      <form id="buyForm" autocomplete="off">
+        <label for="buyName">Stock Name</label>
+        <input id="buyName" type="text" placeholder="e.g., TCS" required />
+
+        <label for="buyQty">Quantity</label>
+        <input id="buyQty" type="number" min="1" step="1" placeholder="e.g., 10" required />
+
+        <label for="buyPrice">Price per Share (₹)</label>
+        <input id="buyPrice" type="number" min="0" step="0.01" placeholder="e.g., 3599.50" required />
+
+        <label for="buyDate">Buy Date</label>
+        <input id="buyDate" type="date" required />
+
+        <button type="submit">Add Buy</button>
+      </form>
+      <p class="note">Totals reflect current holdings’ cost basis (quantity × buy price) after sells.</p>
+    </div>
+
+    <div class="card">
+      <h2>Sell (FIFO)</h2>
+      <form id="sellForm" autocomplete="off">
+        <label for="sellName">Stock Name</label>
+        <input id="sellName" type="text" placeholder="e.g., TCS" required />
+
+        <label for="sellQty">Quantity to Sell</label>
+        <input id="sellQty" type="number" min="1" step="1" placeholder="e.g., 5" required />
+
+        <button type="submit">Sell</button>
+      </form>
+      <p id="sellMsg" class="muted"></p>
+    </div>
+  </section>
+
+  <h2>Holdings</h2>
+  <table id="holdingsTable" aria-describedby="grandTotal">
+    <thead>
+      <tr>
+        <th>Stock Name</th>
+        <th>Quantity</th>
+        <th>Buy Price (₹)</th>
+        <th>Total Invested (₹)</th>
+      </tr>
+    </thead>
+    <tbody></tbody>
+    <tfoot>
+      <tr>
+        <td colspan="3" class="right">Grand Total Invested (₹)</td>
+        <td id="grandTotal">₹0.00</td>
+      </tr>
+    </tfoot>
+  </table>
+
+  <script>
+    // Simple in-memory state (no backend, no frameworks)
+    const state = {
+      // lotsByStock: { NAME: [{ displayName, qty, price, date: 'YYYY-MM-DD' }, ...] }
+      lotsByStock: {}
+    };
+
+    const el = {
+      buyForm: document.getElementById('buyForm'),
+      buyName: document.getElementById('buyName'),
+      buyQty: document.getElementById('buyQty'),
+      buyPrice: document.getElementById('buyPrice'),
+      buyDate: document.getElementById('buyDate'),
+      sellForm: document.getElementById('sellForm'),
+      sellName: document.getElementById('sellName'),
+      sellQty: document.getElementById('sellQty'),
+      sellMsg: document.getElementById('sellMsg'),
+      tbody: document.querySelector('#holdingsTable tbody'),
+      grandTotal: document.getElementById('grandTotal')
+    };
+
+    function normalizeName(name) {
+      return name.trim().toUpperCase();
+    }
+
+    function ensureStock(key, displayName) {
+      if (!state.lotsByStock[key]) {
+        state.lotsByStock[key] = { displayName: displayName.trim(), lots: [] };
+      }
+    }
+
+    function addBuy(name, qty, price, date) {
+      const key = normalizeName(name);
+      ensureStock(key, name);
+      const record = state.lotsByStock[key];
+      record.displayName = name.trim(); // keep last non-empty casing
+      record.lots.push({ displayName: record.displayName, qty, price, date });
+      // Keep FIFO order by date (YYYY-MM-DD sorts lexicographically)
+      record.lots.sort((a, b) => a.date.localeCompare(b.date));
+      render();
+    }
+
+    function totalQtyForStock(key) {
+      const rec = state.lotsByStock[key];
+      if (!rec) return 0;
+      return rec.lots.reduce((s, lot) => s + lot.qty, 0);
+    }
+
+    function sell(name, qty) {
+      const key = normalizeName(name);
+      const rec = state.lotsByStock[key];
+      if (!rec || rec.lots.length === 0) {
+        throw new Error('No holdings found for ' + name);
+      }
+
+      const available = totalQtyForStock(key);
+      if (qty > available) {
+        throw new Error('Insufficient quantity: requested ' + qty + ', available ' + available);
+      }
+
+      // FIFO: consume from oldest-dated lots first
+      let remaining = qty;
+      for (let i = 0; i < rec.lots.length && remaining > 0; i++) {
+        const lot = rec.lots[i];
+        const use = Math.min(lot.qty, remaining);
+        lot.qty -= use;
+        remaining -= use;
+      }
+
+      // Remove depleted lots
+      rec.lots = rec.lots.filter(l => l.qty > 0);
+
+      // Remove stock if no lots left
+      if (rec.lots.length === 0) {
+        delete state.lotsByStock[key];
+      }
+
+      render();
+    }
+
+    function computeGrandTotal() {
+      let total = 0;
+      for (const key of Object.keys(state.lotsByStock)) {
+        for (const lot of state.lotsByStock[key].lots) {
+          total += lot.qty * lot.price;
+        }
+      }
+      return total;
+    }
+
+    function formatINR(amount) {
+      try {
+        return amount.toLocaleString('en-IN', { style: 'currency', currency: 'INR' });
+      } catch {
+        // Fallback if locale not supported
+        return '₹' + amount.toFixed(2);
+      }
+    }
+
+    function render() {
+      // Clear rows
+      el.tbody.innerHTML = '';
+
+      // Build rows from all lots
+      const keys = Object.keys(state.lotsByStock).sort();
+      for (const key of keys) {
+        const rec = state.lotsByStock[key];
+        for (const lot of rec.lots) {
+          const tr = document.createElement('tr');
+          const invested = lot.qty * lot.price;
+          tr.innerHTML = `
+            <td>${rec.displayName}</td>
+            <td>${lot.qty}</td>
+            <td>${formatINR(lot.price)}</td>
+            <td>${formatINR(invested)}</td>
+          `;
+          el.tbody.appendChild(tr);
+        }
+      }
+
+      // Update grand total
+      el.grandTotal.textContent = formatINR(computeGrandTotal());
+    }
+
+    // Event listeners
+    el.buyForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const name = el.buyName.value.trim();
+      const qty = parseInt(el.buyQty.value, 10);
+      const price = parseFloat(el.buyPrice.value);
+      const date = el.buyDate.value; // yyyy-mm-dd
+
+      if (!name || !qty || qty <= 0 || !price || price < 0 || !date) return;
+
+      addBuy(name, qty, price, date);
+      e.target.reset();
+    });
+
+    el.sellForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      el.sellMsg.textContent = '';
+      el.sellMsg.className = 'muted';
+
+      const name = el.sellName.value.trim();
+      const qty = parseInt(el.sellQty.value, 10);
+      if (!name || !qty || qty <= 0) return;
+
+      try {
+        sell(name, qty);
+        el.sellMsg.textContent = 'Sold ' + qty + ' shares using FIFO.';
+        el.sellMsg.className = 'muted success';
+      } catch (err) {
+        el.sellMsg.textContent = err.message;
+        el.sellMsg.className = 'muted error';
+      }
+
+      e.target.reset();
+    });
+
+    // Initial render
+    render();
+  </script>
+</body>
+</html>
